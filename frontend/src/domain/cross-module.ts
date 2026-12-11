@@ -7,6 +7,11 @@
 
 import { listRows } from '@/data/local-store'
 import type { EntryRow } from '@/data/types'
+import {
+  ATTENUATION_THRESHOLD as SHARED_THRESHOLD,
+  judgeAttenuation,
+  normalizeWavelength,
+} from './attenuation'
 
 // ============================================================
 // 1. 光缆区段(segment) → 杆塔记录(pole)：杆塔归属区段
@@ -47,12 +52,20 @@ export function linkPolesToSegments(segmentRows: EntryRow[], poleRows: EntryRow[
 
 /**
  * 衰减阈值常量（dB/km），超过此值视为异常。
+ * 1310 nm 与 1550 nm 共用同一阈值，按各自实测值独立判定
+ * （统一判定内核见 domain/attenuation.ts）。
  */
-export const ATTENUATION_THRESHOLD = 0.35
+export const ATTENUATION_THRESHOLD = SHARED_THRESHOLD
 
 export interface OTFaultTrigger {
   otRow: EntryRow
   attenuation: number
+  /** 波长归一化展示（如 "1550 nm"） */
+  wavelengthLabel: string
+  /** 测试编号（OT 登记编号） */
+  testNo: string
+  /** 记录是否已撤回；已撤回记录不产生有效故障待办 */
+  withdrawn: boolean
   faultReason: string
   triggered: boolean
 }
@@ -60,17 +73,26 @@ export interface OTFaultTrigger {
 /**
  * 检测光时域测试记录中是否有衰减值异常，
  * 异常记录自动触发故障定位建议。
+ * 阈值对两个波长一致，且为严格大于：0.35 正常，0.41 异常。
  */
 export function scanOTForFaults(otRows: EntryRow[]): OTFaultTrigger[] {
   return otRows.map((row) => {
     const raw = String(row['衰减值'] ?? '0')
-    const attenuation = parseFloat(raw)
-    const triggered = isNaN(attenuation) ? false : attenuation > ATTENUATION_THRESHOLD
+    const verdict = judgeAttenuation(raw, ATTENUATION_THRESHOLD)
+    const attenuation = verdict.value ?? 0
+    const wavelength = normalizeWavelength(row['测试波长'])
+    const withdrawn = String(row.status ?? '') === '已撤回'
+    const triggered = verdict.abnormal
+    const segment = String(row['区段编号'] ?? '未知')
+    const testNo = String(row['登记编号'] ?? '').trim()
     return {
       otRow: row,
-      attenuation: isNaN(attenuation) ? 0 : attenuation,
+      attenuation,
+      wavelengthLabel: wavelength.label,
+      testNo,
+      withdrawn,
       faultReason: triggered
-        ? `区段${row['区段编号'] ?? '未知'}衰减值${attenuation} dB/km 超过阈值${ATTENUATION_THRESHOLD}，建议启动故障定位`
+        ? `区段${segment}${wavelength.nm ? ` ${wavelength.label}` : ''}衰减值${attenuation} dB/km 超过阈值${ATTENUATION_THRESHOLD}，建议启动故障定位`
         : '衰减值正常',
       triggered,
     }

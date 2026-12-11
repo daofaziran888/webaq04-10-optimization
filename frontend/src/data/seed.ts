@@ -1,5 +1,83 @@
 import type { EntryRow } from './types'
 
+// ============================================================
+// 光时域测试种子：固定 80 项测量。
+// 前 78 项为 FT-1 ~ FT-6 区段的例行双波长测量（其中 6 笔高值
+// 对应旧回执 F-01 ~ F-06 实际领用的测试编号）；
+// 末尾两项（id 79 / 80）是现场 FT-7 同一区段的一对测量：
+//   id 79：1310 nm / 0.35 dB/km —— 等于共用阈值，严格大于规则下判正常；
+//   id 80：1550 nm / 0.41 dB/km —— 超过 0.35，生成故障定位待办 F-07。
+// 两项在列表中的顺序就是渲染顺序，保证 FT-7 读数排在 80 项末尾。
+// ============================================================
+
+const OT_SURVEYORS = ['林澈', '周屿', '许岚']
+
+/** 旧回执 F-01 ~ F-06 引用的异常源读数（id 即 OT 行 id，登记编号 OT-00xx）。 */
+const OT_TICKET_SOURCES: Record<number, { segment: string; wavelength: string; value: string; note: string }> = {
+  8: { segment: 'FT-1', wavelength: '1550nm', value: '0.39', note: 'F-01 异常源读数' },
+  17: { segment: 'FT-2', wavelength: '1310nm', value: '0.38', note: 'F-02 异常源读数' },
+  26: { segment: 'FT-3', wavelength: '1550nm', value: '0.42', note: 'F-03 异常源读数' },
+  39: { segment: 'FT-4', wavelength: '1550nm', value: '0.37', note: 'F-04 异常源读数' },
+  52: { segment: 'FT-5', wavelength: '1310nm', value: '0.40', note: 'F-05 异常源读数' },
+  67: { segment: 'FT-6', wavelength: '1550nm', value: '0.45', note: 'F-06 异常源读数' },
+}
+
+function buildOtSeed(): EntryRow[] {
+  const rows: EntryRow[] = []
+  for (let id = 1; id <= 78; id += 1) {
+    const special = OT_TICKET_SOURCES[id]
+    const k = (id * 13) % 15
+    const normalValue = (0.2 + k / 100).toFixed(2)
+    const segment = special?.segment ?? `FT-${((id - 1) % 6) + 1}`
+    const wavelength = special?.wavelength ?? (id % 2 === 1 ? '1310nm' : '1550nm')
+    const attenuation = special?.value ?? normalValue
+    const numeric = Number(attenuation)
+    const testNo = `OT-${String(id).padStart(4, '0')}`
+    rows.push({
+      id,
+      status: '已确认',
+      pending: false,
+      abnormal: numeric > 0.35,
+      区段编号: segment,
+      测试波长: wavelength,
+      衰减值: attenuation,
+      登记编号: testNo,
+      负责人: OT_SURVEYORS[id % OT_SURVEYORS.length],
+      生效版本: 'v2026.12',
+      附注: special?.note ?? '例行双波长测量',
+    })
+  }
+  // 第 79 项：FT-7 的 1310 nm 测量，0.35 恰为阈值 → 正常。
+  rows.push({
+    id: 79,
+    status: '已确认',
+    pending: false,
+    abnormal: false,
+    区段编号: 'FT-7',
+    测试波长: '1310nm',
+    衰减值: '0.35',
+    登记编号: 'FT7-OT-1310-01',
+    负责人: '林澈',
+    生效版本: 'v2026.12-双波长',
+    附注: 'FT-7 同区段 1310nm 测量，读数等于阈值 0.35，判正常',
+  })
+  // 第 80 项：FT-7 的 1550 nm 测量，0.41 > 0.35 → 异常，生成 F-07 待办。
+  rows.push({
+    id: 80,
+    status: '已确认',
+    pending: false,
+    abnormal: true,
+    区段编号: 'FT-7',
+    测试波长: '1550nm',
+    衰减值: '0.41',
+    登记编号: 'FT7-OT-1550-01',
+    负责人: '林澈',
+    生效版本: 'v2026.12-双波长',
+    附注: 'FT-7 同区段 1550nm 测量 0.41 超阈值，已生成故障定位待办 F-07',
+  })
+  return rows
+}
+
 // 示例数据：首次打开时播种，之后浏览器里的改动优先，重置才会回到这份。
 export const SEED_ROWS: Record<string, EntryRow[]> = {
   "segment": [
@@ -84,47 +162,7 @@ export const SEED_ROWS: Record<string, EntryRow[]> = {
       "附注": "杆塔记录样例3"
     }
   ],
-  "ot": [
-    {
-      "id": 1,
-      "status": "草稿",
-      "pending": true,
-      "abnormal": false,
-      "区段编号": "OT-0001",
-      "测试波长": "光时域测试样例1",
-      "衰减值": "光时域测试样例1",
-      "登记编号": "OT-0001",
-      "负责人": "光时域测试样例1",
-      "生效版本": "光时域测试样例1",
-      "附注": "光时域测试样例1"
-    },
-    {
-      "id": 2,
-      "status": "待确认",
-      "pending": true,
-      "abnormal": true,
-      "区段编号": "OT-0002",
-      "测试波长": "光时域测试样例2",
-      "衰减值": "光时域测试样例2",
-      "登记编号": "OT-0002",
-      "负责人": "光时域测试样例2",
-      "生效版本": "光时域测试样例2",
-      "附注": "光时域测试样例2"
-    },
-    {
-      "id": 3,
-      "status": "已确认",
-      "pending": false,
-      "abnormal": false,
-      "区段编号": "OT-0003",
-      "测试波长": "光时域测试样例3",
-      "衰减值": "光时域测试样例3",
-      "登记编号": "OT-0003",
-      "负责人": "光时域测试样例3",
-      "生效版本": "光时域测试样例3",
-      "附注": "光时域测试样例3"
-    }
-  ],
+  "ot": buildOtSeed(),
   "splice": [
     {
       "id": 1,

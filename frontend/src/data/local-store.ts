@@ -36,6 +36,12 @@ export function allRows(): Record<string, EntryRow[]> {
   return cache
 }
 
+/** 绕过内存缓存，直接从 localStorage 重新装载（工作台「刷新核对」时使用）。 */
+export function reloadAllRows(): Record<string, EntryRow[]> {
+  cache = readStorage()
+  return cache
+}
+
 export function listRows(key: string): EntryRow[] {
   return allRows()[key] ?? []
 }

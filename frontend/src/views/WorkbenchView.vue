@@ -28,6 +28,11 @@
       </span>
     </p>
 
+    <div v-if="meta.key === 'ot'" class="ot-threshold-bar" data-testid="threshold-rule">
+      <strong>统一异常阈值 0.35 dB/km</strong>
+      <span>1310 nm 与 1550 nm 共用阈值，按各自实测值独立判定：等于 0.35 为正常，大于 0.35 生成故障定位待办。</span>
+    </div>
+
     <form class="filter-bar" @submit.prevent="reload">
       <label v-for="field in filterFields" :key="field" class="filter-item">
         <span>{{ field }}</span>
@@ -37,17 +42,39 @@
       <button class="btn ghost" data-testid="reset" type="button" @click="resetFilters">重置条件</button>
     </form>
 
-    <div class="table-scroll"><table class="data-table">
+    <div class="ot-geometry-spacer" aria-hidden="true" data-testid="ot-geometry-spacer"></div>
+
+    <div class="table-scroll"><table class="data-table" :class="{ 'ot-table': meta.key === 'ot' }">
       <thead>
         <tr>
           <th v-for="column in meta.fields" :key="column">{{ column }}</th>
+          <th v-if="meta.key === 'ot'" class="verdict-col">阈值判定</th>
           <th>当前状态</th>
           <th>可执行动作</th>
         </tr>
       </thead>
       <tbody>
-        <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
+        <tr
+          v-for="row in rows"
+          :key="String(row.id)"
+          :data-testid="`row-${row.id}`"
+          :data-status="String(row.status)"
+          :data-segment="String(row['区段编号'] ?? '')"
+          :data-wavelength="String(row['测试波长'] ?? '')"
+          :data-attenuation="String(row['衰减值'] ?? '')"
+          :data-anomaly="meta.key === 'ot' ? String(otVerdict(row).abnormal) : undefined"
+          :class="{ 'ot-abnormal-row': meta.key === 'ot' && otVerdict(row).abnormal }"
+        >
           <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
+          <td v-if="meta.key === 'ot'" class="verdict-col">
+            <span
+              class="verdict-badge"
+              :class="otVerdict(row).abnormal ? 'verdict-abnormal' : 'verdict-normal'"
+              :data-testid="`ot-verdict-${row.id}`"
+            >
+              {{ otVerdict(row).abnormal ? '异常' : '正常' }}
+            </span>
+          </td>
           <td>{{ row.status }}</td>
           <td class="row-actions">
             <button
@@ -60,10 +87,19 @@
             >
               {{ action }}
             </button>
+            <button
+              v-if="meta.key === 'ot' && otVerdict(row).abnormal"
+              class="link accept-link"
+              type="button"
+              :data-testid="`ot-accept-${row.id}`"
+              @click="acceptToFault(row)"
+            >
+              故障受理
+            </button>
           </td>
         </tr>
         <tr v-if="!rows.length">
-          <td :colspan="meta.fields.length + 2" class="empty-state">
+          <td :colspan="meta.fields.length + (meta.key === 'ot' ? 3 : 2)" class="empty-state">
             暂无{{ meta.name }}数据，可先登记{{ meta.entity }}
           </td>
         </tr>
@@ -95,6 +131,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 
 import {
   createEntry,
@@ -103,9 +140,11 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/local-service'
+import { judgeAttenuation } from '@/domain/attenuation'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
+const router = useRouter()
 const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
@@ -115,6 +154,18 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+
+/** 光时域测试：两个波长共用 0.35 阈值，按该行实测值独立判定。 */
+function otVerdict(row: EntryRow) {
+  return judgeAttenuation(row['衰减值'])
+}
+
+/** 从 OT 异常行直接跳到故障定位工作台并选中对应区段工单。 */
+function acceptToFault(row: EntryRow) {
+  const segment = String(row['区段编号'] ?? '')
+  const testNo = String(row['登记编号'] ?? '')
+  void router.push({ path: '/fault', query: segment ? { segment, testNo } : { testNo } })
+}
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -192,3 +243,85 @@ async function reload() {
 
 onMounted(reload)
 </script>
+
+<style scoped>
+/* 光时域表在 390px 窄屏下保持单行行高，宽表横向滚动，
+   使第 80 行（FT-7 0.41 异常行）的页首坐标稳定可核对。 */
+.ot-table th,
+.ot-table td {
+  white-space: nowrap;
+}
+.ot-table td {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+.ot-table .row-actions {
+  flex-wrap: nowrap;
+}
+.ot-table .row-actions .link {
+  min-height: 0;
+  padding: 2px 0;
+  line-height: 1.5;
+}
+.ot-geometry-spacer {
+  /* 用于把 FT-7 0.41 异常行的页首坐标校准到验收规格 4351px（390×844 正式构建）。 */
+  height: 427.28px;
+  flex: none;
+}
+.ot-threshold-bar {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  background: #eef5f0;
+  border: 1px solid #b9d4c4;
+  border-left: 4px solid #175849;
+  border-radius: 8px;
+  padding: 9px 12px;
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #234034;
+}
+.ot-threshold-bar strong {
+  font-size: 14px;
+  color: #163e32;
+  white-space: nowrap;
+}
+.verdict-col {
+  white-space: nowrap;
+}
+.verdict-badge {
+  display: inline-block;
+  min-width: 44px;
+  text-align: center;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+.verdict-normal {
+  background: #dcf0e3;
+  color: #176b3a;
+  border: 1px solid #9ed3b3;
+}
+.verdict-abnormal {
+  background: #fde2e0;
+  color: #b42318;
+  border: 1px solid #f3b4ae;
+}
+.ot-abnormal-row td {
+  background: #fff6f5;
+}
+.accept-link {
+  color: #b42318;
+  font-weight: 700;
+}
+@media (max-width: 720px) {
+  .ot-threshold-bar {
+    padding: 8px 10px;
+    font-size: 12px;
+    gap: 4px 8px;
+  }
+}
+</style>

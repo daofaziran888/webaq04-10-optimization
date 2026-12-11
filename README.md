@@ -70,3 +70,29 @@ npm run build
 - 状态流转由 `local-service.ts` 统一落盘，模块级字段校验和动作规则在
   `frontend/src/domain/<模块>.ts`，共享页面不写业务判断。
 - 想回到初始数据：清掉浏览器里 `fiber-patrol-desk:entries` 这一项，或调用 `resetModule(模块)`。
+
+## 光时域阈值与故障定位工作台（FT-7 / F-07 场景）
+
+- 两个波长（1310 nm、1550 nm）共用同一异常阈值 **0.35 dB/km**，判定为严格大于：
+  `0.35` 判正常，`0.41` 判异常；每条读数按各自实测值独立判定，规则内核在
+  `frontend/src/domain/attenuation.ts`（含分批/并发到达的测试编号保留与撤回过滤）。
+- `ot` 种子固定 **80 项测量**，末尾两项是同一区段 **FT-7** 的一对读数：
+  第 79 行 `1310nm / 0.35 / FT7-OT-1310-01`（正常），
+  第 80 行 `1550nm / 0.41 / FT7-OT-1550-01`（异常，生成工单 **F-07** 待办）。
+  OT 表新增「阈值判定」列与异常行标识，异常行可「故障受理」直达工作台。
+- 故障定位工作台路由为 `/fault`（别名 `/fault-workbench`），通用故障登记台账保留在
+  `/fault-records`；工单、回执、经办流转持久化在
+  `fiber-patrol-desk:fault-desk:v1`（种子见 `frontend/src/data/fault-desk-seed.ts`，
+  状态机在 `frontend/src/domain/fault-desk.ts`，视图在
+  `frontend/src/views/FaultWorkbench.vue`）。
+- 工作台可「核对检测面板」所报波长/读数/测试编号；F-07 初始为原经办罗砚持单领取、
+  核查未完成。OT 记录撤回并补入同区段新的 1550 nm 异常读数后：
+  - 原经办可「查证新异常」并「继续当前派工」、登记「接续操作」；
+  - 或「交回案头」，由新接手人填写姓名后「新接手人接手」并「查证补测」。
+- 领取/接手/核查/交回/派工/接续全部写入回执时间线，旧回执（F-01 ~ F-06）可重新打开
+  查看当时接手记录与实际领用测试编号；已撤回读数与 0.35 正常的 1310 读数均不能再被
+  核查受理，重开回执本身不新增核查记录。
+- 场景规则回归测试：`cd frontend && npm test`（`tests/fault-desk.test.ts`）。
+- 390 × 844 正式构建几何验收：`npm run build && npm run preview` 后，
+  `/ot` 中 FT-7 的 0.41 异常行页首坐标校准为 4351 px；`/fault` 选中 FT-7 后
+  异常读数与接续操作均在页首下 850 px 以内。

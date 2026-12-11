@@ -37,9 +37,16 @@ export function createEntry(key: string, values: Record<string, string>): Action
   }
   const rows = listRows(key)
   const id = Math.max(0, ...rows.map((row) => Number(row.id) || 0)) + 1
+  const fieldValues = Object.fromEntries(
+    meta.fields.map((field) => [field, values[field]?.trim() ?? '']),
+  )
+  // 登记编号（测试编号）留空时按模块与行号补发，保证每笔测量都有可追溯编号。
+  if ('登记编号' in fieldValues && !String(fieldValues['登记编号'] ?? '').trim()) {
+    fieldValues['登记编号'] = `${meta.key.toUpperCase()}-${String(id).padStart(4, '0')}`
+  }
   const entry: EntryRow = {
     id,
-    ...Object.fromEntries(meta.fields.map((field) => [field, values[field]?.trim() ?? ''])),
+    ...fieldValues,
     status: meta.statuses[0],
     pending: true,
     abnormal: false,

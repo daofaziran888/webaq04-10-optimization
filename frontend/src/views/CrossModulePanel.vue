@@ -49,16 +49,18 @@
       <summary>光时域测试 → 故障定位 衰减异常检测</summary>
       <table class="data-table">
         <thead>
-          <tr><th>区段编号</th><th>衰减值(dB/km)</th><th>是否异常</th><th>建议</th></tr>
+          <tr><th>区段编号</th><th>测试编号</th><th>测试波长</th><th>衰减值(dB/km)</th><th>是否异常</th><th>建议</th></tr>
         </thead>
         <tbody>
-          <tr v-for="(item, i) in data.otFaultTriggers" :key="i" :class="{ 'triggered-row': item.triggered }">
+          <tr v-for="(item, i) in data.otFaultTriggers" :key="i" :class="{ 'triggered-row': item.triggered }" :data-testid="`detect-row-${item.testNo || i}`">
             <td>{{ item.otRow['区段编号'] ?? '—' }}</td>
+            <td>{{ item.testNo || '—' }}</td>
+            <td>{{ item.wavelengthLabel }}</td>
             <td>{{ item.attenuation }}</td>
             <td :class="item.triggered ? 'error-text' : ''">{{ item.triggered ? '异常' : '正常' }}</td>
-            <td>{{ item.faultReason }}</td>
+            <td>{{ item.faultReason }}{{ item.withdrawn ? '（该记录已撤回，不再生成待办）' : '' }}</td>
           </tr>
-          <tr v-if="!data.otFaultTriggers.length"><td colspan="4" class="empty-state">暂无测试数据</td></tr>
+          <tr v-if="!data.otFaultTriggers.length"><td colspan="6" class="empty-state">暂无测试数据</td></tr>
         </tbody>
       </table>
     </details>
